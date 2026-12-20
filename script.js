@@ -128,11 +128,17 @@ function senderLines(data,vertical){
  return [[zip?("〒"+(z.length===7?z.slice(0,3)+"-"+z.slice(3):zip)):"","sender-zip"],[conv(data.address.trim()),"sender-address"],[conv(data.building.trim()),"sender-building"],[data.name.trim(),"sender-person"]].flatMap(([value,cls])=>value.split(/\r?\n/).filter(Boolean).map(text=>({text,cls})));
 }
 function senderFontSize(lines,vertical){
- const body=vertical?lines.filter(v=>v.cls!=="sender-zip"):lines;
- const longest=Math.max(1,...body.map(v=>[...v.text].length));
- // Vertical postal code is a separate horizontal line; it uses no address-column space.
- const inline=vertical?66:84,across=vertical?19:20,gap=vertical?.7:0;
- return Math.min(settings.senderSize,inline*2.8346/longest,(across-Math.max(0,body.length-1)*gap)*2.8346/(Math.max(1,body.length)*1.25));
+ if(vertical){
+  const body=lines.filter(v=>v.cls!=="sender-zip");
+  // Relative address/name sizes match the CSS. Reserve 4mm for the name's inset.
+  const factor=v=>v.cls==="sender-person"?1.12:.88;
+  const width=body.reduce((sum,v)=>sum+factor(v)*1.25,0);
+  const across=(18-Math.max(0,body.length-1)*.7)*2.8346/Math.max(1,width);
+  const inline=Math.min(Infinity,...body.map(v=>(v.cls==="sender-person"?62:66)*2.8346/(Math.max(1,[...v.text].length)*factor(v))));
+  return Math.min(settings.senderSize,across,inline);
+ }
+ const longest=Math.max(1,...lines.map(v=>[...v.text].length));
+ return Math.min(settings.senderSize,84*2.8346/longest,20*2.8346/(Math.max(1,lines.length)*1.25));
 }
 function senderIssues(){
  if(!settings.senderVisible)return [];
@@ -163,25 +169,28 @@ function fitCard(r,{test=false,preview=false}={}){
  const people=personTexts(r,vertical);
  let org=r.dest==="company"?r.company:"";
  if(org&&!people.length)org+=" 御中";
- const names=block("names-block"+(people.length===1&&!org?" single-person":""),settings.nameX,settings.nameY,settings.spacing);
+ const senderDataLines=settings.senderVisible?senderLines(test?sampleSender:sender,vertical):[];
+ const single=people.length===1&&!org;
+ const reserveSender=vertical&&senderDataLines.length>0&&!single;
+ const names=block("names-block"+(single?" single-person":"")+(reserveSender?" sender-space":""),settings.nameX,settings.nameY,settings.spacing);
  const cols=people.length+(org?1:0),length=Math.max(1,...people.map(v=>[...v].length),org?[...org].length*.76:0);
- const inline=vertical?91:79,across=vertical?43:settings.senderVisible?46:55;
+ const inline=vertical?91:79,across=vertical?(reserveSender?36:43):settings.senderVisible?46:55;
  let namePt=Math.min(settings.nameSize,inline*2.8346/length-settings.spacing,(across-Math.max(0,cols-1)*(vertical?2:.7))*2.8346/(Math.max(1,cols)*1.42));namePt=Math.max(7,namePt);
  names.style.fontSize=namePt+"pt";
  if(org)names.append(el("div","company-info",org));
  people.forEach(p=>names.append(el("div","person",p)));layout.append(names);
  if(settings.senderVisible){
- const lines=senderLines(test?sampleSender:sender,vertical);
+ const lines=senderDataLines;
  if(lines.length){const sb=block("sender-block",settings.senderX,settings.senderY,0);
  sb.style.fontSize=Math.max(5,senderFontSize(lines,vertical))+"pt";
  if(vertical){
   const columns=el("div","sender-columns");
   for(const {text,cls} of lines){
    const node=el("div",cls,text);
-   if(cls==="sender-zip")sb.append(node);
-   else columns.append(node);
+   if(cls!=="sender-zip")columns.append(node);
   }
   if(columns.children.length)sb.append(columns);
+  for(const {text,cls} of lines)if(cls==="sender-zip")sb.append(el("div",cls,text));
  }else lines.forEach(({text,cls})=>sb.append(el("div",cls,text)));
  layout.append(sb)}
  }
