@@ -165,10 +165,10 @@ function syncSettings(){q("[data-setting]").forEach(i=>{const k=i.dataset.settin
  q("[data-orient]").forEach(b=>{b.classList.toggle("active",b.dataset.orient===settings.orientation);b.setAttribute("aria-pressed",b.dataset.orient===settings.orientation)});
  $("senderFields").hidden=!settings.senderVisible;
 }
-function print(list,test=false){if(!test)list=list.filter(eligibleForPrint);if(!list.length)return;
+function printCards(list,test=false){if(!test)list=list.filter(eligibleForPrint);if(!list.length)return;
  if(!test){const bad=list.filter(r=>warnings(r).length);if(bad.length&&!confirm(bad.length+"件に住所・郵便番号などの確認事項があります。プレビューを確認しましたか？ 印刷を続けますか？"))return;
  if(sample&&!confirm("サンプルの架空住所を印刷します。よろしいですか？"))return;}
- const pages=$("printPages");pages.replaceChildren(...list.map(r=>fitCard(r,{test})));requestAnimationFrame(()=>{window.print()})}
+ const pages=$("printPages");pages.replaceChildren(...list.map(r=>fitCard(r,{test})));try{window.print()}catch(error){pages.replaceChildren();notice("印刷画面を開けませんでした。ブラウザでの印刷設定を確認して、もう一度お試しください。",true);console.error(error)}}
 window.addEventListener("afterprint",()=>{$("printPages").replaceChildren()});
 try{const saved=JSON.parse(localStorage.getItem(storeKey)||"null");if(saved&&typeof saved==="object"){for(const k in defaults)if(typeof saved[k]===typeof defaults[k])settings[k]=saved[k]}}catch{}
 $("openFile").onclick=()=>$("fileInput").click();
@@ -187,5 +187,5 @@ q("[data-sender]").forEach(i=>i.oninput=()=>{sender[i.dataset.sender]=i.value;re
 $("resetSettings").onclick=()=>{if(confirm("レイアウトを初期値に戻しますか？")){settings={...defaults};syncSettings();renderPreview();$("saveStatus").textContent="初期値に戻しました（保存するまで前回の設定は保持）。"}};
 $("saveSettings").onclick=()=>{try{localStorage.setItem(storeKey,JSON.stringify(settings));$("saveStatus").textContent="レイアウト設定をこのブラウザに保存しました。"}catch{$("saveStatus").textContent="このブラウザでは保存できませんでした。"}};
 $("helpBtn").onclick=()=>$("help").showModal();$("closeHelp").onclick=()=>$("help").close();
-$("testPrint").onclick=()=>print([example()],true);$("onePrint").onclick=()=>print(rows.filter(r=>r.id===current));$("batchPrint").onclick=()=>print(rows.filter(r=>selected.has(r.id)).sort((a,b)=>$("sortOrder").value==="kana"?hira(a.kana||name(a)).localeCompare(hira(b.kana||name(b)),"ja")||a.id-b.id:a.id-b.id));
+$("testPrint").onclick=()=>printCards([example()],true);$("onePrint").onclick=()=>printCards(rows.filter(r=>r.id===current));$("batchPrint").onclick=()=>printCards(rows.filter(r=>selected.has(r.id)).sort((a,b)=>$("sortOrder").value==="kana"?hira(a.kana||name(a)).localeCompare(hira(b.kana||name(b)),"ja")||a.id-b.id:a.id-b.id));
 new ResizeObserver(scalePreview).observe($("stage"));syncSettings();load(exampleRows,"サンプル住所録",true);

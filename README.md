@@ -1,4 +1,4 @@
-# Postcard v0.4
+# Postcard v0.5
 
 家庭用のはがき宛名印刷ツール。住所録はNumbersで管理し、PostcardではCSVから印刷対象を選び、宛名面だけを印刷する。
 
@@ -26,6 +26,10 @@ UTF-8、UTF-8 BOM、Shift-JIS系（ブラウザのTextDecoderによるCP932互�
 ## GitHub Pages
 
 配布フォルダの index.html / style.css / script.js / README.md をリポジトリ postcard のルートに置き、GitHub Pagesでmainブランチのルートから配信する。外部ライブラリやビルドは不要。
+
+## 更新履歴
+
+- v0.5：アプリ内の印刷処理とブラウザ標準の印刷機能の名前が衝突していた問題を解消。試し刷り・個別印刷・一括印刷の3ボタンがブラウザの印刷画面を呼び出す。画面ヘッダーにバージョン番号を表示。
 
 ## 制限
 

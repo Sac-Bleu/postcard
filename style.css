@@ -7,3 +7,5 @@
 
 /* A single personal addressee is centered on the 100mm card. */
 .vertical .names-block.single-person{left:28.5mm}
+
+.app-version{display:inline-block;font-size:12px;font-weight:500;letter-spacing:0;color:var(--muted);vertical-align:middle;margin-left:4px;white-space:nowrap}
