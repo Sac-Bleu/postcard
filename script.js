@@ -125,12 +125,14 @@ const sampleSender={zip:"111-2222",address:"茨城県みどり市南町1-1",buil
 function senderLines(data,vertical){
  const conv=s=>vertical&&settings.kanjiNums?kanji(s):s;
  const zip=data.zip.trim(),z=digits(zip);
- return [[zip?(vertical?conv(z.length===7?z.slice(0,3)+"-"+z.slice(3):zip):"〒"+(z.length===7?z.slice(0,3)+"-"+z.slice(3):zip)):"","sender-zip"],[conv(data.address.trim()),"sender-address"],[conv(data.building.trim()),"sender-building"],[data.name.trim(),"sender-person"]].flatMap(([value,cls])=>value.split(/\r?\n/).filter(Boolean).map(text=>({text,cls})));
+ return [[zip?("〒"+(z.length===7?z.slice(0,3)+"-"+z.slice(3):zip)):"","sender-zip"],[conv(data.address.trim()),"sender-address"],[conv(data.building.trim()),"sender-building"],[data.name.trim(),"sender-person"]].flatMap(([value,cls])=>value.split(/\r?\n/).filter(Boolean).map(text=>({text,cls})));
 }
 function senderFontSize(lines,vertical){
- const longest=Math.max(1,...lines.map(v=>[...v.text].length));
- const inline=vertical?74:84,across=vertical?19:20,gap=vertical?.7:0;
- return Math.min(settings.senderSize,inline*2.8346/longest,(across-Math.max(0,lines.length-1)*gap)*2.8346/(Math.max(1,lines.length)*1.25));
+ const body=vertical?lines.filter(v=>v.cls!=="sender-zip"):lines;
+ const longest=Math.max(1,...body.map(v=>[...v.text].length));
+ // Vertical postal code is a separate horizontal line; it uses no address-column space.
+ const inline=vertical?66:84,across=vertical?19:20,gap=vertical?.7:0;
+ return Math.min(settings.senderSize,inline*2.8346/longest,(across-Math.max(0,body.length-1)*gap)*2.8346/(Math.max(1,body.length)*1.25));
 }
 function senderIssues(){
  if(!settings.senderVisible)return [];
@@ -172,7 +174,16 @@ function fitCard(r,{test=false,preview=false}={}){
  const lines=senderLines(test?sampleSender:sender,vertical);
  if(lines.length){const sb=block("sender-block",settings.senderX,settings.senderY,0);
  sb.style.fontSize=Math.max(5,senderFontSize(lines,vertical))+"pt";
- lines.forEach(({text,cls})=>sb.append(el("div",cls,text)));layout.append(sb)}
+ if(vertical){
+  const columns=el("div","sender-columns");
+  for(const {text,cls} of lines){
+   const node=el("div",cls,text);
+   if(cls==="sender-zip")sb.append(node);
+   else columns.append(node);
+  }
+  if(columns.children.length)sb.append(columns);
+ }else lines.forEach(({text,cls})=>sb.append(el("div",cls,text)));
+ layout.append(sb)}
  }
  if(test)layout.append(el("div","calibration"));
  return card;
