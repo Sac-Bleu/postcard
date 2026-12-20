@@ -1,8 +1,9 @@
 "use strict";
 const $=id=>document.getElementById(id), q=s=>document.querySelectorAll(s);
-const defaults={orientation:"vertical",heading:"郵便はがき",zipFrame:true,nenga:false,stampGuide:true,omitSurname:true,kanjiNums:true,font:"mincho",nameSize:25,addressSize:14,spacing:0.5,senderVisible:false,offsetX:0,offsetY:0,nameX:0,nameY:0,addressX:0,addressY:0,senderX:0,senderY:0};
-let settings={...defaults},sender={zip:"",address:"",name:""},rows=[],selected=new Set(),current=null,source="サンプル住所録",sample=true;
-const storeKey="postcard-layout-v1";
+const defaults={orientation:"vertical",heading:"郵便はがき",zipFrame:true,nenga:false,stampGuide:true,omitSurname:true,kanjiNums:true,font:"mincho",nameSize:25,addressSize:14,spacing:0.5,senderVisible:false,senderSize:9,offsetX:0,offsetY:0,nameX:0,nameY:0,addressX:0,addressY:0,senderX:0,senderY:0};
+const emptySender=()=>({zip:"",address:"",building:"",name:""});
+let settings={...defaults},sender=emptySender(),rows=[],selected=new Set(),current=null,source="サンプル住所録",sample=true;
+const storeKey="postcard-layout-v1",senderKey="postcard-sender-v1";
 const truth=v=>/^(true|1|yes|on|有|はい|済|送付停止|★|○|〇|✔|✓|☑|レ)$/i.test(String(v??"").normalize("NFKC").trim());
 const normalize=s=>String(s??"").normalize("NFKC").trim();
 const hira=s=>normalize(s).toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
@@ -120,7 +121,27 @@ function personTexts(r,vertical){
    return full+honor;
  });
 }
+const sampleSender={zip:"111-2222",address:"茨城県みどり市南町1-1",building:"青葉ハイツ 202",name:"青山 一郎"};
+function senderLines(data,vertical){
+ const conv=s=>vertical&&settings.kanjiNums?kanji(s):s;
+ const zip=data.zip.trim(),z=digits(zip);
+ return [[zip?(vertical?conv(z.length===7?z.slice(0,3)+"-"+z.slice(3):zip):"〒"+(z.length===7?z.slice(0,3)+"-"+z.slice(3):zip)):"","sender-zip"],[conv(data.address.trim()),"sender-address"],[conv(data.building.trim()),"sender-building"],[data.name.trim(),"sender-person"]].flatMap(([value,cls])=>value.split(/\r?\n/).filter(Boolean).map(text=>({text,cls})));
+}
+function senderFontSize(lines,vertical){
+ const longest=Math.max(1,...lines.map(v=>[...v.text].length));
+ const inline=vertical?74:84,across=vertical?19:20,gap=vertical?.7:0;
+ return Math.min(settings.senderSize,inline*2.8346/longest,(across-Math.max(0,lines.length-1)*gap)*2.8346/(Math.max(1,lines.length)*1.25));
+}
+function senderIssues(){
+ if(!settings.senderVisible)return [];
+ const lines=senderLines(sender,settings.orientation==="vertical"),issues=[];
+ if(!sender.name.trim()||!sender.address.trim())issues.push("差出人の氏名・住所を確認");
+ if(sender.zip.trim()&&digits(sender.zip).length!==7)issues.push("差出人の郵便番号を確認");
+ if(lines.length&&senderFontSize(lines,settings.orientation==="vertical")<7)issues.push("差出人の文字が小さくなります。プレビューを確認");
+ return issues;
+}
 function fitCard(r,{test=false,preview=false}={}){
+
  const vertical=settings.orientation==="vertical",card=el("div","postcard "+settings.orientation+" "+settings.font);
  const layout=el("div","layout");layout.style.setProperty("--ox",settings.offsetX+"mm");layout.style.setProperty("--oy",settings.offsetY+"mm");card.append(layout);
  if(settings.heading)layout.append(el("div","card-heading",settings.heading));
@@ -147,8 +168,12 @@ function fitCard(r,{test=false,preview=false}={}){
  names.style.fontSize=namePt+"pt";
  if(org)names.append(el("div","company-info",org));
  people.forEach(p=>names.append(el("div","person",p)));layout.append(names);
- if(settings.senderVisible){const data=test?{zip:"111-2222",address:"茨城県みどり市南町1-1",name:"青山 一郎"}:sender;const sb=block("sender-block",settings.senderX,settings.senderY,0);
- if(data.zip)sb.append(el("div","",vertical?conv(data.zip):"〒"+data.zip));if(data.address)sb.append(el("div","",conv(data.address)));if(data.name)sb.append(el("div","sender-person",data.name));layout.append(sb)}
+ if(settings.senderVisible){
+ const lines=senderLines(test?sampleSender:sender,vertical);
+ if(lines.length){const sb=block("sender-block",settings.senderX,settings.senderY,0);
+ sb.style.fontSize=Math.max(5,senderFontSize(lines,vertical))+"pt";
+ lines.forEach(({text,cls})=>sb.append(el("div",cls,text)));layout.append(sb)}
+ }
  if(test)layout.append(el("div","calibration"));
  return card;
 }
@@ -157,7 +182,7 @@ function warnings(r){if(!r)return [];const d=details(r),issues=[];if(!d.address&
 function renderPreview(){
  const r=rows.find(r=>r.id===current);$("previewLabel").textContent=r?name(r)+(sample?"（サンプル）":""):"宛先未選択";
  $("paperPreview").replaceChildren(fitCard(r,{preview:true}));
- const issues=warnings(r);$("previewWarning").textContent=issues.join(" ・ ");$("previewWarning").hidden=!issues.length;
+ const issues=[...warnings(r),...senderIssues()];$("previewWarning").textContent=issues.join(" ・ ");$("previewWarning").hidden=!issues.length;
  q("[data-dest]").forEach(b=>{b.disabled=!r;b.classList.toggle("active",!!r&&b.dataset.dest===r.dest);b.setAttribute("aria-pressed",!!r&&b.dataset.dest===r.dest)});
  scalePreview();
 }
@@ -167,10 +192,21 @@ function syncSettings(){q("[data-setting]").forEach(i=>{const k=i.dataset.settin
 }
 function printCards(list,test=false){if(!test)list=list.filter(eligibleForPrint);if(!list.length)return;
  if(!test){const bad=list.filter(r=>warnings(r).length);if(bad.length&&!confirm(bad.length+"件に住所・郵便番号などの確認事項があります。プレビューを確認しましたか？ 印刷を続けますか？"))return;
+ if(senderIssues().length&&!confirm(senderIssues().join(" ・ ")+"。印刷を続けますか？"))return;
  if(sample&&!confirm("サンプルの架空住所を印刷します。よろしいですか？"))return;}
  const pages=$("printPages");pages.replaceChildren(...list.map(r=>fitCard(r,{test})));try{window.print()}catch(error){pages.replaceChildren();notice("印刷画面を開けませんでした。ブラウザでの印刷設定を確認して、もう一度お試しください。",true);console.error(error)}}
 window.addEventListener("afterprint",()=>{$("printPages").replaceChildren()});
-try{const saved=JSON.parse(localStorage.getItem(storeKey)||"null");if(saved&&typeof saved==="object"){for(const k in defaults)if(typeof saved[k]===typeof defaults[k])settings[k]=saved[k]}}catch{}
+try{const saved=JSON.parse(localStorage.getItem(storeKey)||"null");if(saved&&typeof saved==="object"){for(const k in defaults)if(k!=="senderVisible"&&typeof saved[k]===typeof defaults[k])settings[k]=saved[k]}}catch{}
+settings.senderSize=Math.min(12,Math.max(7,settings.senderSize));
+function syncSender(){q("[data-sender]").forEach(i=>i.value=sender[i.dataset.sender])}
+function senderStatus(s){$("senderStatus").textContent=s}
+try{
+ const saved=JSON.parse(localStorage.getItem(senderKey)||"null");
+ if(saved&&typeof saved==="object"){
+  for(const k in sender)if(typeof saved[k]==="string")sender[k]=saved[k];
+  senderStatus("このブラウザに保存済みの差出人情報があります。編集後は再保存してください。");
+ }
+}catch{}
 $("openFile").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=parseAddressCSV(decodeCSV(await file.arrayBuffer()));if(!data.length)throw Error("住所録のデータ行がありません。");load(data,file.name,false);notice(data.length+"件を読み込みました。住所録はブラウザ内だけで処理されます。")}catch(err){notice("読み込めませんでした："+err.message,true)}finally{e.target.value=""}};
 $("sampleBtn").onclick=()=>{if(!sample&&rows.length&&!confirm("現在の住所録をクリアしてサンプルを表示しますか？"))return;load(exampleRows,"サンプル住所録",true);notice("架空の住所録を表示しています。")};
@@ -183,9 +219,19 @@ $("next").onclick=()=>{const v=visible(),i=v.findIndex(r=>r.id===current);if(i<v
 q("[data-dest]").forEach(b=>b.onclick=()=>{const r=rows.find(r=>r.id===current);if(r){r.dest=b.dataset.dest;render()}});
 q("[data-orient]").forEach(b=>b.onclick=()=>{settings.orientation=b.dataset.orient;syncSettings();renderPreview()});
 q("[data-setting]").forEach(i=>{i.addEventListener("input",()=>{const k=i.dataset.setting;let v=i.type==="checkbox"?i.checked:i.type==="range"||i.type==="number"?Number(i.value):i.value;if(i.type==="number"||i.type==="range")v=Math.max(Number(i.min),Math.min(Number(i.max),v));settings[k]=v;const o=document.querySelector('[data-output="'+k+'"]');if(o)o.textContent=v+" pt";$("senderFields").hidden=!settings.senderVisible;renderPreview()})});
-q("[data-sender]").forEach(i=>i.oninput=()=>{sender[i.dataset.sender]=i.value;renderPreview()});
+q("[data-sender]").forEach(i=>i.oninput=()=>{sender[i.dataset.sender]=i.value;senderStatus("変更は未保存です。必要な場合だけ保存してください。");renderPreview()});
+$("saveSender").onclick=()=>{
+ try{localStorage.setItem(senderKey,JSON.stringify(sender));senderStatus("このブラウザに差出人情報を保存しました。")}
+ catch{senderStatus("保存できませんでした。入力内容はこのページを開いている間だけ保持されます。")}
+};
+$("deleteSender").onclick=()=>{
+ if(!confirm("保存済みの差出人情報と現在の入力内容を削除しますか？"))return;
+ sender=emptySender();syncSender();renderPreview();
+ try{localStorage.removeItem(senderKey);senderStatus("差出人情報を削除しました。")}
+ catch{senderStatus("保存済み情報を削除できませんでした。ブラウザのサイトデータを削除してください。")}
+};
 $("resetSettings").onclick=()=>{if(confirm("レイアウトを初期値に戻しますか？")){settings={...defaults};syncSettings();renderPreview();$("saveStatus").textContent="初期値に戻しました（保存するまで前回の設定は保持）。"}};
-$("saveSettings").onclick=()=>{try{localStorage.setItem(storeKey,JSON.stringify(settings));$("saveStatus").textContent="レイアウト設定をこのブラウザに保存しました。"}catch{$("saveStatus").textContent="このブラウザでは保存できませんでした。"}};
+$("saveSettings").onclick=()=>{try{localStorage.setItem(storeKey,JSON.stringify({...settings,senderVisible:false}));$("saveStatus").textContent="レイアウト設定をこのブラウザに保存しました。"}catch{$("saveStatus").textContent="このブラウザでは保存できませんでした。"}};
 $("helpBtn").onclick=()=>$("help").showModal();$("closeHelp").onclick=()=>$("help").close();
 $("testPrint").onclick=()=>printCards([example()],true);$("onePrint").onclick=()=>printCards(rows.filter(r=>r.id===current));$("batchPrint").onclick=()=>printCards(rows.filter(r=>selected.has(r.id)).sort((a,b)=>$("sortOrder").value==="kana"?hira(a.kana||name(a)).localeCompare(hira(b.kana||name(b)),"ja")||a.id-b.id:a.id-b.id));
-new ResizeObserver(scalePreview).observe($("stage"));syncSettings();load(exampleRows,"サンプル住所録",true);
+new ResizeObserver(scalePreview).observe($("stage"));syncSettings();syncSender();load(exampleRows,"サンプル住所録",true);
