@@ -8,6 +8,13 @@ const normalize=s=>String(s??"").normalize("NFKC").trim();
 const hira=s=>normalize(s).toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
 const lookup=(o,k)=>String(o[k]??"").trim();
 const joined=(...values)=>values.filter(Boolean).join("");
+const sendingYear=k=>normalize(k).replace(/\s/g,"").match(/^(\d{4})出$/)?.[1]||"";
+const sendingYears=data=>[...new Set(data.flatMap(o=>Object.keys(o).map(sendingYear).filter(Boolean)))].sort((a,b)=>b.localeCompare(a));
+const mourningYears=o=>[...new Set(Object.keys(o).filter(k=>sendingYear(k)&&normalize(o[k]).includes("喪中")).map(sendingYear))].sort((a,b)=>b.localeCompare(a));
+const isMourning=(r,year)=>Boolean(year&&r.mourningYears.includes(year));
+const eligible=(r,exclude,year)=>(!exclude||!r.excluded)&&!isMourning(r,year);
+function pruneSelection(records,selection,exclude,year){records.filter(r=>!eligible(r,exclude,year)).forEach(r=>selection.delete(r.id))}
+
 function parseDelimited(text,delimiter=","){
   const result=[];let row=[],cell="",quoted=false;
   text=text.replace(/^\uFEFF/,"");
@@ -41,7 +48,7 @@ function decodeCSV(bytes){
 }
 function mapRow(o,id){
   const get=k=>lookup(o,k);
-  const entry={id,last:get("姓"),first:get("名"),kana:get("ふりがな")||joined(get("姓ふりがな"),get("名ふりがな")),honor:get("敬称"),group:get("グループ名"),excluded:truth(get("もう出さない")),company:get("会社名")};
+  const entry={id,last:get("姓"),first:get("名"),kana:get("ふりがな")||joined(get("姓ふりがな"),get("名ふりがな")),honor:get("敬称"),group:get("グループ名"),excluded:truth(get("もう出さない")),company:get("会社名"),mourningYears:mourningYears(o)};
   for(const [key,prefix,max] of [["home","自宅",3],["companyData","会社",5]]){
     const companions=[];
     for(let i=1;i<=max;i++){
@@ -57,7 +64,7 @@ function mapRow(o,id){
 const exampleRows=[
  {"姓":"青木","名":"さくら","姓ふりがな":"あおき","名ふりがな":"さくら","敬称":"様","グループ名":"友人","自宅郵便番号":"123-4567","自宅住所1":"茨城県みどり市中央1-2-3","自宅建物名":"青葉マンション 101","自宅連名1名":"陽太","自宅連名1敬称":"様","自宅連名2名":"花","自宅連名2敬称":"ちゃん"},
  {"姓":"石井","名":"健太","姓ふりがな":"いしい","名ふりがな":"けんた","敬称":"様","グループ名":"親戚","自宅郵便番号":"234-5678","自宅住所1":"東京都さくら区東町2-15-8"},
- {"姓":"小林","名":"美月","姓ふりがな":"こばやし","名ふりがな":"みづき","敬称":"様","グループ名":"友人","自宅郵便番号":"345-6789","自宅住所1":"神奈川県ひかり市南町4-5-6"},
+ {"2027出":"喪中","姓":"小林","名":"美月","姓ふりがな":"こばやし","名ふりがな":"みづき","敬称":"様","グループ名":"友人","自宅郵便番号":"345-6789","自宅住所1":"神奈川県ひかり市南町4-5-6"},
  {"姓":"佐藤","名":"直樹","姓ふりがな":"さとう","名ふりがな":"なおき","敬称":"様","グループ名":"仕事","会社名":"株式会社みどり","会社郵便番号":"456-7890","会社住所1":"東京都青葉区丸の内1-3-5","会社建物名":"中央ビル 3F","会社連名1姓":"田中","会社連名1名":"凛","会社連名1敬称":"様"},
  {"姓":"山田","名":"太郎","姓ふりがな":"やまだ","名ふりがな":"たろう","敬称":"様","グループ名":"友人","自宅郵便番号":"567-8901","自宅住所1":"千葉県ひなた市桜町3-2-1"},
  {"姓":"渡辺","名":"恵","姓ふりがな":"わたなべ","名ふりがな":"めぐみ","敬称":"様","グループ名":"知人","自宅郵便番号":"678-9012","自宅住所1":"埼玉県そら市西町1-1-1","もう出さない":"TRUE"}
@@ -66,14 +73,22 @@ const example=()=>mapRow(exampleRows[0],-1);
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 const name=r=>[r.last,r.first].filter(Boolean).join(" ")||r.company||"（氏名なし）";
 const details=r=>r.dest==="company"?r.companyData:r.home;
+function eligibleForPrint(r){return eligible(r,$("exclude").checked,$("mourningFilter").value)}
 function visible(){
  const search=hira($("search").value),group=$("groupFilter").value;
- return rows.filter(r=>(!$("exclude").checked||!r.excluded)&&(!group||r.group===group)&&(!search||hira([name(r),r.last+r.first,r.kana,r.group,r.home.zip,r.home.address,r.home.building,r.company,r.companyData.zip,r.companyData.address,r.companyData.building].join(" ")).includes(search))).sort((a,b)=>$("sortOrder").value==="kana"?hira(a.kana||name(a)).localeCompare(hira(b.kana||name(b)),"ja")||a.id-b.id:a.id-b.id);
+ return rows.filter(r=>eligibleForPrint(r)&&(!group||r.group===group)&&(!search||hira([name(r),r.last+r.first,r.kana,r.group,r.home.zip,r.home.address,r.home.building,r.company,r.companyData.zip,r.companyData.address,r.companyData.building].join(" ")).includes(search))).sort((a,b)=>$("sortOrder").value==="kana"?hira(a.kana||name(a)).localeCompare(hira(b.kana||name(b)),"ja")||a.id-b.id:a.id-b.id);
 }
 function load(data,label,isSample){
  rows=data.map(mapRow);selected.clear();source=label;sample=isSample;current=null;$("search").value="";$("groupFilter").replaceChildren(new Option("すべてのグループ",""));
  [...new Set(rows.map(r=>r.group).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ja")).forEach(g=>$("groupFilter").append(new Option(g,g)));
+
+ const years=sendingYears(data),filter=$("mourningFilter");
+ filter.replaceChildren(new Option("喪中を除外しない（通常のカード）",""));
+ years.forEach(year=>filter.append(new Option(year+"年の喪中を除外",year)));
+ filter.value=years[0]||"";
+ $("mourningFilterWrap").hidden=!years.length;
  $("sourceName").textContent=label;$("total").textContent=rows.length+"件";render();
+
 }
 function notice(txt,err=false){$("message").textContent=txt;$("message").className="notice"+(err?" error":"");$("message").hidden=!txt}
 function render(){
@@ -83,12 +98,12 @@ function render(){
  for(const r of v){const item=el("div","contact"+(r.id===current?" current":""));item.tabIndex=0;item.setAttribute("role","button");item.setAttribute("aria-label",name(r)+"をプレビュー");item.setAttribute("aria-current",r.id===current?"true":"false");
  const check=el("input");check.type="checkbox";check.checked=selected.has(r.id);check.setAttribute("aria-label",name(r)+"を印刷対象にする");check.addEventListener("click",e=>e.stopPropagation());check.addEventListener("change",()=>{check.checked?selected.add(r.id):selected.delete(r.id);updateSelection()});
  const body=el("div","contact-body");body.append(el("span","contact-name",name(r)));
- const d=details(r);body.append(el("span","contact-meta",[d.zip,d.address].filter(Boolean).join(" ")||"住所未入力"));body.append(el("span","contact-tag",[r.group,r.dest==="company"?"会社宛て":"",r.excluded?"送付停止":""].filter(Boolean).join(" · ")));item.append(check,body);
+ const d=details(r);body.append(el("span","contact-meta",[d.zip,d.address].filter(Boolean).join(" ")||"住所未入力"));body.append(el("span","contact-tag",[r.group,r.dest==="company"?"会社宛て":"",r.excluded?"送付停止":"",!$("mourningFilter").value&&r.mourningYears.length?r.mourningYears[0]+"年喪中":""].filter(Boolean).join(" · ")));item.append(check,body);
  function choose(){current=r.id;render()} item.addEventListener("click",choose);item.addEventListener("keydown",e=>{if(e.target===item&&(e.key==="Enter"||e.key===" ")){e.preventDefault();choose()}});
  list.append(item)}
  $("listCount").textContent=v.length+"件表示";$("position").textContent=(v.findIndex(r=>r.id===current)+1)+" / "+v.length;$("prev").disabled=!v.length||current===v[0].id;$("next").disabled=!v.length||current===v.at(-1).id;updateSelection();renderPreview();
 }
-function updateSelection(){const v=visible(),n=v.filter(r=>selected.has(r.id)).length;$("selectAll").checked=v.length>0&&n===v.length;$("selectAll").indeterminate=n>0&&n<v.length;$("selectAll").disabled=!v.length;
+function updateSelection(){const year=$("mourningFilter").value;const count=rows.filter(r=>isMourning(r,year)&&(!$("exclude").checked||!r.excluded)).length;$("mourningCount").textContent=year?count+"件の喪中を除外中":"";const v=visible(),n=v.filter(r=>selected.has(r.id)).length;$("selectAll").checked=v.length>0&&n===v.length;$("selectAll").indeterminate=n>0&&n<v.length;$("selectAll").disabled=!v.length;
  $("selectedCount").textContent=selected.size+"件選択";$("printHint").textContent=sample?"サンプルデータで確認中":selected.size?"選択済みの宛先を一括印刷":"印刷する宛先をチェック";$("batchPrint").disabled=!selected.size;$("batchPrint").textContent=selected.size?selected.size+"件を一括印刷":"選択した宛先を印刷";$("onePrint").disabled=current===null}
 function digits(s){return normalize(s).replace(/[^0-9]/g,"")}
 function kanji(s){return normalize(s).replace(/[0-9]/g,n=>"〇一二三四五六七八九"[+n]).replace(/(?<=[〇一二三四五六七八九])[-‐‑‒–—−](?=[〇一二三四五六七八九])/g,"ー")}
@@ -125,7 +140,7 @@ function fitCard(r,{test=false,preview=false}={}){
  const people=personTexts(r,vertical);
  let org=r.dest==="company"?r.company:"";
  if(org&&!people.length)org+=" 御中";
- const names=block("names-block",settings.nameX,settings.nameY,settings.spacing);
+ const names=block("names-block"+(people.length===1&&!org?" single-person":""),settings.nameX,settings.nameY,settings.spacing);
  const cols=people.length+(org?1:0),length=Math.max(1,...people.map(v=>[...v].length),org?[...org].length*.76:0);
  const inline=vertical?91:79,across=vertical?43:settings.senderVisible?46:55;
  let namePt=Math.min(settings.nameSize,inline*2.8346/length-settings.spacing,(across-Math.max(0,cols-1)*(vertical?2:.7))*2.8346/(Math.max(1,cols)*1.42));namePt=Math.max(7,namePt);
@@ -150,7 +165,7 @@ function syncSettings(){q("[data-setting]").forEach(i=>{const k=i.dataset.settin
  q("[data-orient]").forEach(b=>{b.classList.toggle("active",b.dataset.orient===settings.orientation);b.setAttribute("aria-pressed",b.dataset.orient===settings.orientation)});
  $("senderFields").hidden=!settings.senderVisible;
 }
-function print(list,test=false){if(!list.length)return;
+function print(list,test=false){if(!test)list=list.filter(eligibleForPrint);if(!list.length)return;
  if(!test){const bad=list.filter(r=>warnings(r).length);if(bad.length&&!confirm(bad.length+"件に住所・郵便番号などの確認事項があります。プレビューを確認しましたか？ 印刷を続けますか？"))return;
  if(sample&&!confirm("サンプルの架空住所を印刷します。よろしいですか？"))return;}
  const pages=$("printPages");pages.replaceChildren(...list.map(r=>fitCard(r,{test})));requestAnimationFrame(()=>{window.print()})}
@@ -160,7 +175,7 @@ $("openFile").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=parseAddressCSV(decodeCSV(await file.arrayBuffer()));if(!data.length)throw Error("住所録のデータ行がありません。");load(data,file.name,false);notice(data.length+"件を読み込みました。住所録はブラウザ内だけで処理されます。")}catch(err){notice("読み込めませんでした："+err.message,true)}finally{e.target.value=""}};
 $("sampleBtn").onclick=()=>{if(!sample&&rows.length&&!confirm("現在の住所録をクリアしてサンプルを表示しますか？"))return;load(exampleRows,"サンプル住所録",true);notice("架空の住所録を表示しています。")};
 $("clearData").onclick=()=>{if(rows.length&&!confirm("読み込んだ住所録と印刷対象をクリアしますか？"))return;load([],"未読み込み",false);notice("住所録をクリアしました。")};
-$("search").oninput=render;$("groupFilter").onchange=render;$("sortOrder").onchange=render;$("exclude").onchange=()=>{if($("exclude").checked)rows.filter(r=>r.excluded).forEach(r=>selected.delete(r.id));render()};
+$("search").oninput=render;$("groupFilter").onchange=render;$("sortOrder").onchange=render;const exclusionChanged=()=>{pruneSelection(rows,selected,$("exclude").checked,$("mourningFilter").value);render()};$("exclude").onchange=exclusionChanged;$("mourningFilter").onchange=exclusionChanged;
 $("selectAll").onchange=e=>{visible().forEach(r=>e.target.checked?selected.add(r.id):selected.delete(r.id));render()};
 $("clearSelected").onclick=()=>{selected.clear();render()};
 $("prev").onclick=()=>{const v=visible(),i=v.findIndex(r=>r.id===current);if(i>0){current=v[i-1].id;render()}};
