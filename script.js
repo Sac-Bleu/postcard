@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id), q=s=>document.querySelectorAll(s);
-const defaults={orientation:"vertical",heading:"郵便はがき",zipFrame:true,nenga:false,stampGuide:true,omitSurname:true,kanjiNums:true,font:"mincho",nameSize:25,addressSize:14,spacing:0.5,senderVisible:false,senderSize:9,offsetX:0,offsetY:0,nameX:0,nameY:0,addressX:0,addressY:0,senderX:0,senderY:0};
+const defaults={orientation:"vertical",heading:"郵便はがき",zipFrame:true,nenga:false,stampSize:"normal",nengaX:0,nengaY:0,stampGuide:true,omitSurname:true,kanjiNums:true,font:"mincho",nameSize:25,addressSize:14,spacing:0.5,senderVisible:false,senderSize:9,offsetX:0,offsetY:0,nameX:0,nameY:0,addressX:0,addressY:0,senderX:0,senderY:0};
 const emptySender=()=>({zip:"",address:"",building:"",name:""});
 let settings={...defaults},sender=emptySender(),rows=[],selected=new Set(),current=null,source="サンプル住所録",sample=true;
 const storeKey="postcard-layout-v1",senderKey="postcard-sender-v1";
@@ -150,11 +150,12 @@ function senderIssues(){
 }
 function fitCard(r,{test=false,preview=false}={}){
 
- const vertical=settings.orientation==="vertical",card=el("div","postcard "+settings.orientation+" "+settings.font);
+ const vertical=settings.orientation==="vertical",largeStamp=settings.stampSize==="lottery",card=el("div","postcard "+settings.orientation+" "+settings.font+(largeStamp?" stamp-large":""));
+
  const layout=el("div","layout");layout.style.setProperty("--ox",settings.offsetX+"mm");layout.style.setProperty("--oy",settings.offsetY+"mm");card.append(layout);
  if(settings.heading)layout.append(el("div","card-heading",settings.heading));
- if(settings.stampGuide&&preview)layout.append(el("div","stamp-guide","切手位置"));
- if(settings.nenga)layout.append(el("div","nenga","年賀"));
+ if(settings.stampGuide&&preview)layout.append(el("div","stamp-guide",largeStamp?"切手位置 26×52mm":"切手位置"));
+ if(settings.nenga){const mark=el("div","nenga","年賀");mark.style.setProperty("--nenga-x",settings.nengaX+"mm");mark.style.setProperty("--nenga-y",settings.nengaY+"mm");layout.append(mark)}
  if(!r){layout.append(el("div","empty-card","宛先を選択してください"));return card}
  const d=details(r),z=digits(d.zip);
  if(z.length===7||!d.zip){const zip=el("div","post-zip"+(settings.zipFrame?" frames":""));for(let i=0;i<7;i++)zip.append(el("span","",z[i]||""));layout.append(zip)}
@@ -164,7 +165,7 @@ function fitCard(r,{test=false,preview=false}={}){
  const addrBlock=block("address-block",settings.addressX,settings.addressY,settings.spacing);
  // Estimate inline length conservatively; the UI allows manual correction.
  let longest=Math.max(1,...addr.map(v=>[...v].length));
- let addressPt=Math.min(settings.addressSize,vertical?(103*2.8346/longest-settings.spacing):(76*2.8346/longest-settings.spacing));addressPt=Math.max(7,addressPt);addrBlock.style.fontSize=addressPt+"pt";
+ let addressPt=Math.min(settings.addressSize,vertical?(103*2.8346/longest-settings.spacing):((largeStamp?52:76)*2.8346/longest-settings.spacing));addressPt=Math.max(7,addressPt);addrBlock.style.fontSize=addressPt+"pt";
  addr.forEach(a=>addrBlock.append(el("div","address-line",a)));layout.append(addrBlock);
  const people=personTexts(r,vertical);
  let org=r.dest==="company"?r.company:"";
@@ -174,7 +175,10 @@ function fitCard(r,{test=false,preview=false}={}){
  const reserveSender=vertical&&senderDataLines.length>0&&!single;
  const names=block("names-block"+(single?" single-person":"")+(reserveSender?" sender-space":""),settings.nameX,settings.nameY,settings.spacing);
  const cols=people.length+(org?1:0),length=Math.max(1,...people.map(v=>[...v].length),org?[...org].length*.76:0);
- const inline=vertical?91:79,across=vertical?(reserveSender?36:43):settings.senderVisible?46:55;
+ // Center the complete group on x=50mm. Leave room for a tall stamp at x=6–32mm.
+ const width=single&&!largeStamp?43:largeStamp?32:36;
+ if(vertical)names.style.setProperty("--names-width",width+"mm");
+ const inline=vertical?91:79,across=vertical?width:settings.senderVisible?46:55;
  let namePt=Math.min(settings.nameSize,inline*2.8346/length-settings.spacing,(across-Math.max(0,cols-1)*(vertical?2:.7))*2.8346/(Math.max(1,cols)*1.42));namePt=Math.max(7,namePt);
  names.style.fontSize=namePt+"pt";
  if(org)names.append(el("div","company-info",org));
@@ -218,6 +222,7 @@ function printCards(list,test=false){if(!test)list=list.filter(eligibleForPrint)
 window.addEventListener("afterprint",()=>{$("printPages").replaceChildren()});
 try{const saved=JSON.parse(localStorage.getItem(storeKey)||"null");if(saved&&typeof saved==="object"){for(const k in defaults)if(k!=="senderVisible"&&typeof saved[k]===typeof defaults[k])settings[k]=saved[k]}}catch{}
 settings.senderSize=Math.min(12,Math.max(7,settings.senderSize));
+if(!["normal","lottery"].includes(settings.stampSize))settings.stampSize="normal";
 function syncSender(){q("[data-sender]").forEach(i=>i.value=sender[i.dataset.sender])}
 function senderStatus(s){$("senderStatus").textContent=s}
 try{
