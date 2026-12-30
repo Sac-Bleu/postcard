@@ -13,6 +13,6 @@
 
 
 /* The guide is screen-only. A large stamp reserves the space above the red marking. */
-.stamp-large .stamp-guide{width:26mm;height:52mm;text-align:center;white-space:pre-line}
-.stamp-large .nenga{top:60mm;left:8mm}
+.stamp-large .stamp-guide{width:26mm;height:52mm;left:1mm;top:2mm;text-align:center;white-space:pre-line}
+.stamp-large .nenga{top:58mm;left:8mm}
 .stamp-large.horizontal .address-block{left:36mm;width:54mm}
